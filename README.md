@@ -15,7 +15,9 @@ students, in Pakistani rupees (PKR).
 - **Monthly budgets per category** — with overspend warnings on the
   dashboard (warns at 80% used, flags when over).
 - **Recurring expenses** — weekly/monthly templates (e.g. mess bill) that
-  generate real expenses when due.
+  generate real expenses when due. If generation was missed for a few
+  periods, one run catches up every missed occurrence, each dated on its
+  own due date.
 - **Dashboard summaries** — monthly spend, category breakdown, top debtors,
   aging of old udhaar (0–30 / 31–60 / 61–90 / 90+ days), overdue & upcoming
   dues.
@@ -171,6 +173,22 @@ If you find a security issue, please report it rather than exploiting it —
 see `SECURITY.md` if one exists in the repo, otherwise open an issue.
 
 ## Changelog
+
+### 2026-12-12
+
+- **Bug fix: recurring expenses now catch up missed periods.** One
+  generate-due run used to create only the single oldest missed expense
+  per template, so a monthly mess bill not generated for three months
+  needed three separate runs (and the test suite, written around a fixed
+  November due date, started failing in December for the same reason).
+  A run now creates every missed occurrence up to today, each dated on
+  its own due date, advancing and saving the template after each one so
+  a failure part-way cannot duplicate an expense. A safety cap of 366
+  occurrences per template per run stops a very old template from
+  creating an unbounded number of expenses at once; anything still due
+  is picked up by the next run. Covered by new unit tests (monthly and
+  weekly catch-up, future template, cap), and the API test now uses a
+  due date relative to today instead of a fixed calendar date.
 
 ### 2026-11-20
 
