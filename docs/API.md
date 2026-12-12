@@ -103,7 +103,7 @@ Balance fields: `owed_to_me_paisa`, `i_owe_paisa`, `received_paisa`,
 | POST | `/api/recurring` | Create: `{title*, category*, amount*, payer_id*, frequency*: "weekly"\|"monthly", day_of_week? (0-6, weekly), day_of_month? (1-31, monthly), split_person_ids?, next_due_date*}` |
 | PUT | `/api/recurring/:id` | Update `{title?, active?, next_due_date?, amount?}` |
 | DELETE | `/api/recurring/:id` | Delete |
-| POST | `/api/recurring/generate-due` | Create expenses for all due templates and advance them |
+| POST | `/api/recurring/generate-due` | Create expenses for all due templates and advance them. Missed periods are caught up in one run (every occurrence up to today, max 366 per template per run) |
 
 ## Dashboard
 
