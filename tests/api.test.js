@@ -221,6 +221,11 @@ test('budgets: invalid month rejected', async () => {
 });
 
 test('recurring: create and generate due expenses', async () => {
+  // Due today (whatever today is when the suite runs): exactly one
+  // occurrence is generated and the next due date moves a month ahead.
+  // A fixed past date here made this test - and the invoice/export
+  // totals after it - fail once the calendar moved past that month.
+  const today = new Date().toISOString().slice(0, 10);
   const created = await req(srv.base, 'POST', '/api/recurring', {
     title: 'Mess bill',
     category: 'food',
@@ -229,7 +234,7 @@ test('recurring: create and generate due expenses', async () => {
     frequency: 'monthly',
     day_of_month: 1,
     split_person_ids: [ids.ali.id, ids.bilal.id],
-    next_due_date: '2026-11-01',
+    next_due_date: today,
   });
   assert.equal(created.status, 201);
   assert.equal(created.json.recurring.frequency, 'monthly');
@@ -240,7 +245,7 @@ test('recurring: create and generate due expenses', async () => {
   assert.equal(gen.json.expenses[0].title, 'Mess bill');
 
   const again = await req(srv.base, 'POST', '/api/recurring/generate-due', {});
-  assert.equal(again.json.generated, 0); // next due moved to Dec, nothing due
+  assert.equal(again.json.generated, 0); // next due moved a month ahead, nothing due
 
   const badFreq = await req(srv.base, 'POST', '/api/recurring', {
     title: 'X', category: 'food', amount: 100, payer_id: ids.self.id,
