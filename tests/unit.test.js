@@ -8,7 +8,7 @@ const { isValidDateString, addDays, addMonths, daysBetween } = require('../src/u
 const { escapeHtml, escapeCsv, digitsOnly } = require('../src/utils/escape');
 const { computeBalances, maxSettleable, applyPaymentsFifo, agingBuckets } = require('../src/services/balances');
 const { buildInvoiceText, whatsappUrl } = require('../src/services/invoices');
-const { nextDueDate } = require('../src/services/recurring');
+const { nextDueDate, generateDue, MAX_CATCH_UP_PER_TEMPLATE } = require('../src/services/recurring');
 const { v } = require('../src/middleware/validate');
 
 test('money: validates PKR input and converts to exact paisa', () => {
@@ -144,6 +144,77 @@ test('recurring: next due date advances correctly', () => {
   assert.equal(nextDueDate({ frequency: 'weekly' }, '2026-11-19'), '2026-11-26');
   assert.equal(nextDueDate({ frequency: 'monthly' }, '2026-01-31'), '2026-02-28');
   assert.equal(nextDueDate({ frequency: 'monthly' }, '2026-11-15'), '2026-12-15');
+});
+
+test('recurring: generate-due catches up every missed occurrence in one run', () => {
+  // Fake models: record created expenses and next_due_date updates.
+  function fakeModels(template) {
+    const created = [];
+    const updates = [];
+    return {
+      created,
+      updates,
+      recurringModel: {
+        listDue: () => [template],
+        update: (_id, fields) => updates.push(fields.next_due_date),
+      },
+      expensesModel: {
+        create: (expense) => {
+          created.push(expense);
+          return expense;
+        },
+      },
+    };
+  }
+
+  // Monthly mess bill not generated since September: one run on
+  // 2026-12-12 must create Sep, Oct, Nov and Dec - not just September.
+  const monthly = fakeModels({
+    id: 1, title: 'Mess bill', category: 'food', amount_paisa: 300000,
+    payer_id: 1, frequency: 'monthly', next_due_date: '2026-09-01',
+    split_person_ids: [2, 3],
+  });
+  const createdMonthly = generateDue({ ...monthly, today: '2026-12-12' });
+  assert.deepEqual(
+    createdMonthly.map((e) => e.expenseDate),
+    ['2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01']
+  );
+  assert.equal(monthly.updates.at(-1), '2027-01-01'); // advanced past today
+  assert.deepEqual(createdMonthly[0].splits, [{ person_id: 2 }, { person_id: 3 }]);
+  assert.equal(createdMonthly[0].amountPkr, 3000);
+
+  // Weekly template, three weeks behind.
+  const weekly = fakeModels({
+    id: 2, title: 'Water', category: 'utilities', amount_paisa: 50000,
+    payer_id: 1, frequency: 'weekly', next_due_date: '2026-11-19',
+    split_person_ids: [],
+  });
+  const createdWeekly = generateDue({ ...weekly, today: '2026-12-12' });
+  assert.deepEqual(
+    createdWeekly.map((e) => e.expenseDate),
+    ['2026-11-19', '2026-11-26', '2026-12-03', '2026-12-10']
+  );
+  assert.equal(weekly.updates.at(-1), '2026-12-17');
+
+  // A template due exactly today generates once; a future one not at all
+  // (listDue would not return it, and the loop guard also stops).
+  const future = fakeModels({
+    id: 3, title: 'Rent', category: 'rent', amount_paisa: 100000,
+    payer_id: 1, frequency: 'monthly', next_due_date: '2027-01-01',
+    split_person_ids: [],
+  });
+  assert.equal(generateDue({ ...future, today: '2026-12-12' }).length, 0);
+
+  // Safety cap: a weekly template years behind stops at the cap in one
+  // run and stays due, so the next run continues the catch-up.
+  const ancient = fakeModels({
+    id: 4, title: 'Old', category: 'other', amount_paisa: 10000,
+    payer_id: 1, frequency: 'weekly', next_due_date: '2018-01-01',
+    split_person_ids: [],
+  });
+  const createdAncient = generateDue({ ...ancient, today: '2026-12-12' });
+  assert.equal(createdAncient.length, MAX_CATCH_UP_PER_TEMPLATE);
+  assert.ok(ancient.updates.at(-1) <= '2026-12-12');
 });
 
 test('validation: money, splits and enum validators reject bad input', () => {
